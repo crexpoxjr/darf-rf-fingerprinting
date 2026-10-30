@@ -1,3 +1,5 @@
+#Use this configuration for 1D CNN training on the WiSig dataset
+
 dataset:
   name: wisig
   path: src/datasets/WiSig/ManySig.pkl

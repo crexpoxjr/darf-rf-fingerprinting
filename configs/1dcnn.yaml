@@ -1,3 +1,5 @@
+#Use this configuration for 1D CNN training on the ORACLE dataset
+
 dataset:
   name: oracle
   path: src/datasets/ORACLE/dataset1/neu_m044q5210

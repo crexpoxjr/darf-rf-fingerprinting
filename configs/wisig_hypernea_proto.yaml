@@ -1,3 +1,6 @@
+#Use this configuration for HyperNEA Proto training on the WiSig dataset
+
+
 dataset:
   name: wisig
   path: src/datasets/WiSig/ManySig.pkl
