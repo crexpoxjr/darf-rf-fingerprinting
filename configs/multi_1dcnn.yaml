@@ -1,3 +1,5 @@
+#Use this configuration for multi-channel 1D CNN training on the WiSig dataset
+
 dataset:
   name: oracle
   path: src/datasets/ORACLE/dataset1/neu_m044q5210
