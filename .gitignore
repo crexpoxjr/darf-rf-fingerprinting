@@ -4,15 +4,22 @@
 #Exclude the pychache folders
 __pycache__/
 
-#Exclude datasets, models, and large data arrays
-KRI-16IQImbalances-DemodulatedData/
-neu_m044q5210/
-datasets/oracle/
-datasets/wisig/
-datasets/wisig_multi/
-datasets/oracle_hypernea/
-results/
+#Exclude raw datasets (large; see README "Datasets")
+src/datasets/ORACLE/
 src/datasets/WiSig
+neu_m044q5210/
+
+#Exclude converted datasets, models, and large data arrays
+datasets/
+
+#Exclude run outputs
+results/
+
+#Exclude files produced by the remote-GPU notebooks
+configs/generated/
+exports/
+downloads/
+.ipynb_checkpoints/
 
 #Exclude report files
 oracle_report.txt

@@ -189,6 +189,13 @@ def build_dataset_loaders(config: Dict[str, Any], project_root: Path) -> Tuple[D
         project_root,
     )
 
+    # Window cap per source recording. ORACLE configs historically used
+    # `max_windows_per_recording` and WiSig configs `max_windows_per_source`;
+    # both names are accepted for both datasets.
+    max_windows_cfg = dataset_cfg.get("max_windows_per_recording")
+    if max_windows_cfg is None:
+        max_windows_cfg = dataset_cfg.get("max_windows_per_source")
+
     load_source = dataset_path
     if not _is_converted_dataset_dir(dataset_path):
         if dataset_name == "oracle":
@@ -202,18 +209,14 @@ def build_dataset_loaders(config: Dict[str, Any], project_root: Path) -> Tuple[D
                     else None
                 ),
                 max_windows_per_recording=(
-                    int(dataset_cfg["max_windows_per_recording"])
-                    if dataset_cfg.get("max_windows_per_recording") is not None
+                    int(max_windows_cfg)
+                    if max_windows_cfg is not None
                     else None
                 ),
                 output_dtype=str(dataset_cfg.get("output_dtype", "float32")),
                 max_dataset_gib=float(dataset_cfg.get("max_dataset_gib", 8.0)),
             )
         elif dataset_name == "wisig":
-            max_windows_per_source_cfg = dataset_cfg.get("max_windows_per_source")
-            if max_windows_per_source_cfg is None:
-                max_windows_per_source_cfg = dataset_cfg.get("max_windows_per_recording")
-
             converter = WiSigConverter(
                 wisig_path=dataset_path,
                 window_size=int(dataset_cfg.get("window_length", 256)),
@@ -223,8 +226,8 @@ def build_dataset_loaders(config: Dict[str, Any], project_root: Path) -> Tuple[D
                     else None
                 ),
                 max_windows_per_source=(
-                    int(max_windows_per_source_cfg)
-                    if max_windows_per_source_cfg is not None
+                    int(max_windows_cfg)
+                    if max_windows_cfg is not None
                     else None
                 ),
                 output_dtype=str(dataset_cfg.get("output_dtype", "float32")),
@@ -265,6 +268,12 @@ def build_dataset_loaders(config: Dict[str, Any], project_root: Path) -> Tuple[D
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train a CNN on an RF fingerprint dataset")
     parser.add_argument("--config", type=Path, required=True, help="Path to YAML config")
+    parser.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="Convert/load the dataset described by the config, print a summary, and exit without training. "
+        "Useful for packaging converted data before training on a remote GPU.",
+    )
     args = parser.parse_args()
 
     project_root = Path(__file__).resolve().parents[2]
@@ -274,6 +283,17 @@ def main() -> None:
     set_seed(seed)
 
     train_loader, test_loader, metadata = build_dataset_loaders(config, project_root)
+
+    if args.prepare_only:
+        dataset_output_dir = resolve_path(
+            config["dataset"].get("output_dir", f"datasets/{config['dataset'].get('name', 'oracle')}"),
+            project_root,
+        )
+        print("\nDataset prepared (no training performed):")
+        print(f"  converted dataset dir: {dataset_output_dir}")
+        print(f"  classes: {metadata['num_classes']} | train windows: {metadata['num_train']} | "
+              f"eval windows: {metadata['num_eval']} | input shape: {metadata['input_shape']}")
+        return
 
     configured_classes = config["model"].get("classes")
     num_classes = metadata.get("num_classes", 2)
@@ -305,7 +325,10 @@ def main() -> None:
     output_dir = resolve_path(config["training"].get("output_dir", "results/oracle_cnn"), project_root)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    dataset_output_dir = resolve_path(config["dataset"].get("output_dir", "datasets/oracle"), project_root)
+    dataset_output_dir = resolve_path(
+        config["dataset"].get("output_dir", f"datasets/{config['dataset'].get('name', 'oracle')}"),
+        project_root,
+    )
     split_manifest_path = dataset_output_dir / "split_manifest.json"
     if split_manifest_path.exists():
         shutil.copy2(split_manifest_path, output_dir / "split_manifest.json")

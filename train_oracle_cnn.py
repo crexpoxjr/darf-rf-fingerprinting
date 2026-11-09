@@ -17,7 +17,7 @@ from src.training.train import main as train_main
 
 def main() -> None:
     if len(sys.argv) == 1:
-        default_config = PROJECT_ROOT / "configs" / "oracle_cnn.yaml"
+        default_config = PROJECT_ROOT / "configs" / "1dcnn.yaml"
         sys.argv.extend(["--config", str(default_config)])
 
     train_main()

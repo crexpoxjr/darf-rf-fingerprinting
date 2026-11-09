@@ -524,7 +524,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=None, help="Optional robustness report path")
     parser.add_argument("--partition", type=str, default="eval", choices=["eval", "train", "val", "test"], help="Partition to perturb for non-retraining tests")
     parser.add_argument("--batch-size", type=int, default=None, help="Override evaluation batch size")
-    parser.add_argument("--max-eval-samples", type=int, default=None, help="Limit the perturbed evaluation set for quick runs")
+    parser.add_argument("--max-eval-samples", type=int, default=None, help="Evaluate a seeded random subset of this many windows (quick runs)")
     parser.add_argument("--cross-split-epochs", type=int, default=None, help="Override epochs for cross-receiver/day retraining")
     parser.add_argument("--cross-receiver-holdout-ratio", type=float, default=0.3, help="Fraction of receivers to hold out")
     parser.add_argument("--seed", type=int, default=None, help="Override seed")
@@ -543,8 +543,13 @@ def main() -> None:
     if len(partition_indices) == 0:
         raise ValueError(f"No samples found for partition '{args.partition}'")
 
-    if args.max_eval_samples is not None:
-        partition_indices = partition_indices[: int(args.max_eval_samples)]
+    if args.max_eval_samples is not None and len(partition_indices) > int(args.max_eval_samples):
+        # Draw a seeded random subset. The manifest is ordered device by device,
+        # so taking the first N indices would evaluate only the first few classes.
+        subset_rng = np.random.default_rng(seed)
+        partition_indices = np.sort(
+            subset_rng.choice(partition_indices, size=int(args.max_eval_samples), replace=False)
+        )
 
     X_eval, y_eval = subset_by_indices(context["X"], context["y"], partition_indices)
     model = context["model"]

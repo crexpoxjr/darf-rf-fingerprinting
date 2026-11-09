@@ -1,7 +1,7 @@
 numpy
 torch
-torchvision
 matplotlib
 scikit-learn
 pyyaml
 pandas
+jupyterlab

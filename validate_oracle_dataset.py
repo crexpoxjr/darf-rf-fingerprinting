@@ -44,10 +44,11 @@ def validate_dataset(X: np.ndarray, y: np.ndarray, device_mapping: Dict) -> bool
     if X.shape[1] != 2:
         errors.append(f"Expected 2 channels, got {X.shape[1]}")
     
-    # Check data types. The ORACLE raw payloads are read as complex128 in this
-    # repository, so the converted I/Q channels are expected to be float64.
-    if X.dtype != np.float64:
-        errors.append(f"Expected float64 converted I/Q channels, got {X.dtype}")
+    # Check data types. ORACLE raw payloads are read as complex128, and the
+    # converter stores I/Q channels with the configured `output_dtype`
+    # (float64 by default for ORACLE, float32 for most WiSig configs).
+    if X.dtype not in (np.float32, np.float64):
+        errors.append(f"Expected float32/float64 converted I/Q channels, got {X.dtype}")
     
     if y.dtype not in [np.int32, np.int64, int]:
         errors.append(f"Expected integer labels, got {y.dtype}")

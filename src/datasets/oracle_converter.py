@@ -1,11 +1,21 @@
 """
 ORACLE Dataset Converter
 
-Converts ORACLE SigMF-format RF signal recordings into training-ready numpy arrays.
-Handles complex I/Q data from USRP receivers and extracts device fingerprints.
+Converts ORACLE (dataset1, "KRI-16Devices-RawData") SigMF recordings into
+training-ready numpy arrays.
 
-The ORACLE dataset contains WiFi transmissions with controlled IQ imbalances,
-enabling device fingerprinting based on hardware impairments.
+ORACLE dataset1 contains over-the-air IEEE 802.11a WiFi transmissions from 16
+bit-similar USRP X310 transmitters, captured by a fixed USRP B210 receiver
+(2.45 GHz, 5 MS/s) at several transmitter-receiver distances (the copy used in
+this project has 2, 8, 14, 20, 26 and 32 ft). Each distance folder holds two
+runs per transmitter, stored as a SigMF pair:
+
+    KRI-16Devices-RawData/<distance>/WiFi_air_X310_<DEVICE_ID>_<distance>_run<RUN>.sigmf-meta
+    KRI-16Devices-RawData/<distance>/WiFi_air_X310_<DEVICE_ID>_<distance>_run<RUN>.sigmf-data
+
+The converter slices each recording into fixed-length I/Q windows, assigns a
+class label per transmitter, and writes a split manifest so that windows from
+the same recording never appear in more than one partition.
 """
 
 import json
@@ -33,7 +43,7 @@ class OracleConverter:
         Initialize converter.
 
         Args:
-            oracle_dir: Path to ORACLE/dataset2/KRI-16IQImbalances-DemodulatedData
+            oracle_dir: Path to the ORACLE dataset1 root (e.g. src/datasets/ORACLE/dataset1/neu_m044q5210)
             window_size: Samples per window (default 256)
             stride: Samples between windows (default 128, 50% overlap)
             min_samples: Minimum samples required to create a window
@@ -54,8 +64,8 @@ class OracleConverter:
         if not self.oracle_dir.exists():
             raise ValueError(f"ORACLE directory not found: {oracle_dir}")
 
-        # dataset1 is nested (e.g., .../KRI-16Devices-RawData/<distance>/*.sigmf-meta),
-        # so we always discover SigMF metadata recursively.
+        # dataset1 is nested (.../KRI-16Devices-RawData/<distance>/*.sigmf-meta),
+        # so SigMF metadata files are discovered recursively.
         self.sigmf_meta_files = sorted(
             self.oracle_dir.rglob("*.sigmf-meta")
         )
@@ -63,29 +73,14 @@ class OracleConverter:
 
     def parse_filename(self, filename: str) -> Dict:
         """
-        Extract metadata from SigMF filename.
+        Extract metadata from an ORACLE dataset1 SigMF filename.
 
-        Supported formats:
-        - dataset2: Demod_WiFi_cable_X310_<DEVICE_ID>_IQ#<IMBALANCE>_run<RUN>.sigmf-meta
-        - dataset1: WiFi_air_X310_<DEVICE_ID>_<DISTANCE>_run<RUN>.sigmf-meta
+        Format: WiFi_air_X310_<DEVICE_ID>_<DISTANCE>_run<RUN>.sigmf-meta
+        Example: WiFi_air_X310_3123D76_44ft_run2.sigmf-meta
 
         Returns:
-            Dictionary with device_id, imbalance, run_number
+            Dictionary with device_id, distance, distance_ft, and run
         """
-        # dataset2 example: Demod_WiFi_cable_X310_3123D76_IQ#1_run1.sigmf-meta
-        match = re.search(
-            r"X310_([A-F0-9]+)_IQ#(\d+)_run(\d+)",
-            filename
-        )
-
-        if match:
-            return {
-                "device_id": match.group(1),
-                "imbalance": int(match.group(2)),
-                "run": int(match.group(3))
-            }
-
-        # dataset1 example: WiFi_air_X310_3123D76_44ft_run2.sigmf-meta
         dataset1_match = re.search(
             r"X310_([A-F0-9]+)_([^_]+)_run(\d+)",
             filename
@@ -101,7 +96,6 @@ class OracleConverter:
                 "device_id": dataset1_match.group(1),
                 "distance": distance_token,
                 "distance_ft": distance_ft,
-                "imbalance": None,
                 "run": int(dataset1_match.group(3))
             }
 
@@ -304,7 +298,6 @@ class OracleConverter:
                         "device_id": device_id,
                         "source_file": meta["file"],
                         "run": meta["run"],
-                        "imbalance": meta["imbalance"],
                         "distance": meta.get("distance"),
                         "distance_ft": meta.get("distance_ft"),
                         "window_start": int(start),
@@ -612,36 +605,3 @@ class OracleConverter:
         print(f"  - device_mapping.json")
         print(f"  - dataset_info.json")
 
-
-def main():
-    """Example usage."""
-    # Path to ORACLE dataset
-    oracle_path = (
-        Path(__file__).parent /
-        "ORACLE/dataset2/KRI-16IQImbalances-DemodulatedData"
-    )
-
-    # Convert dataset
-    converter = OracleConverter(
-        oracle_dir=oracle_path,
-        window_size=256,
-        stride=128
-    )
-
-    X, y, device_mapping = converter.convert_dataset()
-
-    unique, counts = np.unique(y, return_counts=True)
-
-    print("\nClass distribution****:")
-    for cls, count in zip(unique, counts):
-        print(f"Class {cls}: {count}")
-
-    # Save to output
-    output_dir = Path(__file__).parent / "../../datasets/oracle"
-    converter.save_dataset(X, y, device_mapping, output_dir, window_metadata=converter.window_metadata)
-
-    print("\n✓ Conversion complete! Ready for training.")
-
-
-if __name__ == "__main__":
-    main()

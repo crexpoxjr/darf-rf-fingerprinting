@@ -1,7 +1,7 @@
 dataset:
   name: wisig
   path: src/datasets/WiSig/ManySig.pkl
-  output_dir: datasets/wisig
+  output_dir: datasets/wisig_hypernea
   window_length: 256
   channels: 2
   channel_mode: iq

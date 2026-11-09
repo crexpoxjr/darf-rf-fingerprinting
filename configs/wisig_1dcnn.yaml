@@ -4,7 +4,7 @@ dataset:
   output_dir: datasets/wisig
   window_length: 256
   channels: 2
-  channel_mode: iqmp
+  channel_mode: iq
   max_classes: 8
   max_windows_per_source: 256
   output_dtype: float32
@@ -18,7 +18,7 @@ dataset:
   seed: 42
 
 model:
-  name: cnn1d_multi
+  name: cnn1d
   classes: 8
   in_channels: 2
 

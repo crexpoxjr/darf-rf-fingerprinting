@@ -1,204 +1,81 @@
-# ORACLE Dataset Conversion Guide
+# ORACLE dataset1: notes and conversion guide
 
-This directory contains tools to convert the ORACLE SigMF-format RF dataset into training-ready numpy arrays for your CNN model.
+This project uses **ORACLE dataset1** (`KRI-16Devices-RawData`) from the GENESYS Lab at Northeastern University
+([genesys-lab.org/oracle](https://genesys-lab.org/oracle)). Check the access terms on that page before downloading.
 
-## What is the ORACLE Dataset?
+## What the data is
 
-The **ORACLE dataset** (from INFOCOM 2019) contains WiFi transmissions collected via USRP radio receivers. Key features:
+| Property | Value |
+|---|---|
+| Transmitters | 16 bit-similar Ettus USRP X310 radios (the classes; IDs such as `3123D52`) |
+| Receiver | One fixed Ettus USRP B210 |
+| Signal | Over-the-air IEEE 802.11a WiFi frames |
+| Centre frequency / sample rate | 2.45 GHz / 5 MS/s |
+| Distances in the copy used here | 2, 8, 14, 20, 26, 32 ft (one folder each) |
+| Runs | 2 recordings per transmitter per distance → 32 recordings per folder, 192 total |
+| Format | [SigMF](https://sigmf.org): a `.sigmf-meta` JSON file plus a `.sigmf-data` binary file per recording |
+| Size on disk | ≈ 58 GB |
 
-- **Device Fingerprinting**: IQ samples from controlled RF transmitters with varying hardware impairments
-- **Format**: SigMF (Signal Metadata Format) - standard for RF signal recordings
-- **Hardware**: Ettus USRP B210 receivers, X310 transmitters
-- **Samples**: Complex I/Q pairs at 5 MHz sample rate
-- **Controlled Impairments**: Intentional IQ imbalances enable fingerprinting
-- **Parsing note**: The ORACLE SigMF metadata in this repository says `cf32`, but the provided binary `.sigmf-data` files are actually stored as complex128 values. Reading them as `complex64` corrupts the samples and produces the wrong sample count. The converter now infers the correct dtype from the file size and uses `complex128` for the ORACLE files in this project.
+## Expected folder layout
 
-## Files
+```
+src/datasets/ORACLE/dataset1/neu_m044q5210/
+└── KRI-16Devices-RawData/
+    ├── 2ft/
+    │   ├── WiFi_air_X310_3123D52_2ft_run1.sigmf-meta
+    │   ├── WiFi_air_X310_3123D52_2ft_run1.sigmf-data
+    │   └── ...
+    ├── 8ft/
+    └── ...
+```
 
-### Conversion Scripts
+The converter searches recursively for `*.sigmf-meta`, so any parent folder works as long as `dataset.path` in the
+config points at it. Filenames must follow `WiFi_air_X310_<DEVICE_ID>_<DISTANCE>_run<RUN>`; the device ID becomes the
+class, and the distance and run are stored as metadata.
 
-1. **`oracle_converter.py`** - Core conversion logic
-   - Reads SigMF metadata and binary data
-   - Extracts device IDs from filenames
-   - Creates sliding windows from raw signals
-   - Converts to I/Q channel format
-   - Saves as numpy arrays
+## Data type: the metadata is wrong, the converter compensates
 
-2. **`oracle_loader.py`** - PyTorch integration
-   - `OracleRFDataset` class for PyTorch DataLoader
-   - Automatic train/test splitting
-   - Signal normalization
-   - Device metadata tracking
+The `.sigmf-meta` files declare `core:datatype = cf32` (complex float32, 8 bytes per sample), but the `.sigmf-data`
+payloads are **complex128** (16 bytes per sample). Reading them as `complex64` yields twice the number of samples and
+garbage values. `OracleConverter.read_sigmf_data` divides the file size by the annotated `core:sample_count` and
+picks `complex64` (8 bytes) or `complex128` (16 bytes) accordingly. The I/Q channels are stored with the configured
+`dataset.output_dtype` (`float64` in the ORACLE configs).
 
-3. **`../oracle_dataset_runner.py`** - Main entry point
-   - Command-line tool to run conversion
-   - Validation and testing
+## Converting
 
-## Usage
-
-### Step 1: Run Conversion
+Conversion runs automatically the first time you train with an ORACLE config. To convert without training:
 
 ```bash
-cd darf-rf-fingerprinting
-python oracle_dataset_runner.py
+# Uses dataset settings from the config (window length, class cap, window cap, split protocol, seed)
+python oracle_dataset_runner.py --config configs/1dcnn.yaml --test-loader
+# or, equivalently, through the training entry point
+python -m src.training.train --config configs/1dcnn.yaml --prepare-only
+
+# Check the result
+python validate_oracle_dataset.py --dataset-dir datasets/oracle --report oracle_report.txt
 ```
 
-Options:
-```bash
-python oracle_dataset_runner.py \
-    --window-size 512 \          # Adjust window size
-    --stride 256 \                # Adjust overlap
-    --output-dir ./datasets/oracle \  # Custom output location
-    --test-loader                 # Test DataLoader after conversion
-```
+Output (in `dataset.output_dir`, default `datasets/oracle/`):
 
-### Step 2: Use in Training
-
-```python
-from src.datasets.oracle_loader import load_oracle_dataset
-
-# Load dataset
-train_loader, test_loader, metadata = load_oracle_dataset(
-    dataset_dir="./datasets/oracle",
-    split_ratio=0.8,
-    batch_size=32
-)
-
-print(metadata)
-# {
-#   'num_samples': 2560,
-#   'num_train': 2048,
-#   'num_test': 512,
-#   'num_classes': 2,
-#   'device_mapping': {'3123D76': 0, '...': 1},
-#   'window_size': 256,
-#   'input_shape': (2, 256)
-# }
-
-# Use with your CNN model
-for batch in train_loader:
-    x = batch['x']              # Shape: (32, 2, 256)
-    y = batch['y']              # Shape: (32,)
-    device = batch['metadata']['device']  # Device ID
-```
-
-## Data Format
-
-### Input (SigMF Files)
-
-```
-ORACLE/dataset2/KRI-16IQImbalances-DemodulatedData/
-├── Demod_WiFi_cable_X310_3123D76_IQ#1_run1.sigmf-meta
-├── Demod_WiFi_cable_X310_3123D76_IQ#1_run1.sigmf-data
-├── Demod_WiFi_cable_X310_3123D76_IQ#2_run1.sigmf-meta
-├── Demod_WiFi_cable_X310_3123D76_IQ#2_run1.sigmf-data
-└── ...
-```
-
-**Filename format**: `Demod_WiFi_cable_X310_<DEVICE_ID>_IQ#<IMBALANCE>_run<RUN>.sigmf-{meta,data}`
-
-- `DEVICE_ID`: Transmitter hardware identifier (e.g., `3123D76`)
-- `IMBALANCE`: IQ imbalance level (0-32)
-- `RUN`: Recording run number
-
-### Output (Numpy Arrays)
-
-```
-datasets/oracle/
-├── X.npy                   # Shape: (num_samples, 2, 256)
-│                           # Samples × I/Q channels × time
-├── y.npy                   # Shape: (num_samples,)
-│                           # Class labels (0-indexed)
-├── device_mapping.json     # {"device_id": class_idx, ...}
-└── dataset_info.json       # Metadata
-```
-
-## Technical Details
-
-### I/Q Channel Separation
-
-Raw SigMF data contains complex samples: `z = I + jQ`
-
-Important parsing note: the ORACLE `.sigmf-data` files in this project are read as `complex128` even though the SigMF metadata declares `cf32`. The byte size of the files corresponds to 16 bytes per sample (two 8-byte floating-point values), which matches `complex128`. Reading as `complex64` produces the wrong sample count and corrupts the waveform.
-
-Conversion creates:
-```
-[I_channel, Q_channel]  # Shape: (2, window_size)
-```
+| File | Content |
+|---|---|
+| `X.npy` | `(N, 2, window_length)`: I and Q channels for every window |
+| `y.npy` | `(N,)`: integer class label per window |
+| `device_mapping.json` | `{device_id: class_index}` |
+| `dataset_info.json` | Shapes and the conversion settings used |
+| `split_manifest.json` | One record per window: `device_id`, `source_file`, `run`, `distance`, `distance_ft`, `window_start/end`, `label`, `split`, `split_protocol` |
 
 ### Windowing
 
-Sliding window extraction with configurable overlap:
+Each recording is cut into windows of `window_length` samples taken every `stride` samples (default
+`stride = window_length // 2`, i.e. 50 % overlap). With `max_windows_per_recording` (alias `max_windows_per_source`)
+set, windows are sub-sampled evenly across the recording, which keeps the whole capture represented while bounding
+memory. Without a cap, the converter estimates the output size first and aborts if it exceeds `max_dataset_gib`.
 
-```
-Window size: 256 samples
-Stride: 128 samples (50% overlap)
+### Splits
 
-Signal:  [====|==== ==== ==== ====|==== ...]
-Window1:  ^^^^  (samples 0-255)
-Window2:       ^^^^  (samples 128-383)
-Window3:              ^^^^  (samples 256-511)
-```
-
-### Normalization
-
-Per-sample z-score normalization (applied in DataLoader):
-
-```
-x_norm = (x - mean(x)) / (std(x) + 1e-8)
-```
-
-## Statistics
-
-For the current dataset:
-
-```
-ORACLE Dataset (dataset2)
-├─ Number of files: 32 SigMF pairs (2.2M samples each)
-├─ Unique devices: 2-3
-├─ Imbalance levels: 20+
-├─ Windows @ 256 samples: ~2,500-5,000 total
-└─ Format: Complex float32 @ 5 MHz sampling rate
-```
-
-## Troubleshooting
-
-### Error: "ORACLE directory not found"
-Ensure the dataset is at: `src/datasets/ORACLE/dataset2/KRI-16IQImbalances-DemodulatedData`
-
-### Error: "Data file not found"
-The `.sigmf-data` file must be adjacent to the `.sigmf-meta` file with the same base name.
-
-### Error: "Unsupported datatype"
-Only `cf32` (complex float32) is currently supported. Verify SigMF metadata.
-
-### Small number of windows
-Increase `--window-size` or `--stride` parameters. Larger windows = fewer samples, smaller stride = more overlap.
-
-## Next Steps
-
-1. **Data Analysis**: Plot sample I/Q constellation diagrams
-   ```python
-   import matplotlib.pyplot as plt
-   sample = X[0, 0] + 1j * X[0, 1]
-   plt.scatter(np.real(sample), np.imag(sample), alpha=0.5)
-   plt.show()
-   ```
-
-2. **Model Training**: Use with your CNN1D model
-   ```python
-   from src.models.cnn1d import RF_CNN
-   model = RF_CNN()
-   # Train on oracle_train_loader
-   ```
-
-3. **Augmentation**: Add signal processing augmentations
-   - Time-shift windows
-   - Add Gaussian noise
-   - Phase rotation
-
-## References
-
-- ORACLE Dataset: [Sankhe et al., INFOCOM 2019](https://genesys-lab.org/oracle)
-- SigMF Standard: [Signal Metadata Format](https://sigmf.io/)
-- USRP Hardware: [Ettus Research](https://www.ettus.com/)
+With `protocol: grouped_stratified_by_label_and_distance` (used by all ORACLE configs), whole recordings are assigned
+to splits, never individual windows. For each transmitter and each distance that has two runs, one run goes to train
+and the other to the evaluation pool (val/test). Every distance is therefore seen in training, and evaluation windows
+always come from a *different recording* than the training windows. This is a held-out-recording split. It is
+**not** a held-out-distance test (plan experiment E3), which still needs its own split.
