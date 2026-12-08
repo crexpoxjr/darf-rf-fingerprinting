@@ -1,0 +1,36 @@
+#Use this configuration for HyperNEA Hybrid training (gradient descent) on the WiSig dataset.
+#It shares wisig_hypernea_proto.yaml's converted dataset and split, so the two runs differ only in the optimiser.
+
+dataset:
+  name: wisig
+  path: src/datasets/WiSig/ManySig.pkl
+  output_dir: datasets/wisig_hypernea
+  window_length: 256
+  channels: 2
+  channel_mode: iq
+  max_classes: 8
+  max_windows_per_source: 128
+  output_dtype: float64
+  normalize: true
+  split:
+    protocol: grouped_stratified_by_label_and_distance
+    train: 0.7
+    val: 0.1
+    test: 0.2
+  batch_size: 64
+  seed: 42
+
+model:
+  name: hypernea_hybrid       # same CPPN + substrate as hypernea_proto, trained by gradient descent
+  classes: 8
+  in_channels: 2
+  window_size: 256
+  hidden_size: 32
+  cppn_hidden: 24
+  # Optional: start from an evolved genome (evolve, then fine-tune with Adam):
+  # init_checkpoint: results/wisig_hypernea_proto/hypernea_proto.pt
+
+training:
+  learning_rate: 0.003
+  epochs: 40
+  output_dir: results/wisig_hypernea_hybrid

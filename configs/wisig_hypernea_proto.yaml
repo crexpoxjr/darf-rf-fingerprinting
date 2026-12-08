@@ -39,3 +39,6 @@ training:
     mutation_std: 0.10
     crossover_rate: 0.35
     eval_batches: 8
+    val_batches: 8
+    seed_rotation: true      # re-sample the scoring windows every generation
+    overfit_penalty: 0.5     # fitness = train_acc - 0.5 * max(0, train_acc - val_acc); 0 disables

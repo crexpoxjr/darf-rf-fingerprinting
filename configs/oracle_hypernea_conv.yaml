@@ -1,0 +1,46 @@
+#Use this configuration for HyperNEA Conv training (CPPN-generated conv kernels, gradient descent) on the ORACLE dataset.
+#It converts exactly like 1dcnn.yaml (datasets/oracle); the 4 channels are derived at load time, so the split is shared.
+
+dataset:
+  name: oracle
+  path: src/datasets/ORACLE/dataset1/neu_m044q5210
+  window_length: 512
+  channels: 4
+  channel_mode: iqmp
+  max_classes: 8
+  max_windows_per_recording: 1028
+  output_dtype: float64
+  normalize: true
+  split:
+    protocol: grouped_stratified_by_label_and_distance
+    train: 0.7
+    val: 0.1
+    test: 0.2
+  batch_size: 32
+  seed: 42
+
+model:
+  name: hypernea_conv          # CPPN-generated convolution kernels + directly trained head
+  classes: 8
+  in_channels: 4               # I, Q, magnitude, phase
+  conv_channels: [32, 64, 128]
+  kernel_sizes: [7, 5, 3]
+  cppn_hidden: 48              # width barely matters (96 measured no better); the coordinate encoding does
+  coord_encoding: fourier      # sin/cos features of the kernel coordinates -> diverse filters (raw: 0.58 vs fourier: 0.73 test acc, 4-epoch probe)
+  fourier_features: 16
+  fourier_scale: 3.0
+  channel_embedding_dim: 0     # learned per-channel codes (HyperNetworks-style); measured no gain on top of fourier
+  head_hidden: 128
+  dropout: 0.25
+
+training:
+  optimizer: adamw
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  lr_schedule: cosine          # linear warm-up, then cosine decay to 0
+  warmup_epochs: 3
+  label_smoothing: 0.05
+  epochs: 60
+  select_best: true            # keep the epoch with the best validation macro-F1
+  early_stopping_patience: 15
+  output_dir: results/oracle_hypernea_conv

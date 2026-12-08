@@ -10,7 +10,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from src.evaluation.metrics import calculate_metrics
 from src.training.neuroevolution import evolve_model
-from src.training.train import build_dataset_loaders, build_model, load_config, resolve_path, set_seed
+from src.training.train import build_dataset_loaders, build_model, fit_gradient, load_config, resolve_path, set_seed
 
 
 class RawSignalDataset(Dataset):
@@ -417,21 +417,12 @@ def train_and_evaluate_split(
         local_training_cfg["neuroevolution"].setdefault("generations", epochs)
         losses, evolution_summary = evolve_model(model, train_loader, device, local_training_cfg, seed=seed)
     else:
-        optimizer = torch.optim.Adam(model.parameters(), lr=float(config["training"].get("learning_rate", 0.001)))
-        loss_fn = torch.nn.CrossEntropyLoss()
-        for _ in range(epochs):
-            model.train()
-            running_loss = 0.0
-            for batch in train_loader:
-                x = batch["x"].to(device)
-                labels = batch["y"].to(device)
-                logits = model(x)
-                loss = loss_fn(logits, labels)
-                optimizer.zero_grad()
-                loss.backward()
-                optimizer.step()
-                running_loss += loss.item()
-            losses.append(running_loss / max(len(train_loader), 1))
+        # Same optimiser, schedule and label smoothing as the original run. The
+        # cross-domain split has no validation partition, so select_best is off.
+        local_training_cfg = dict(config["training"])
+        local_training_cfg["epochs"] = epochs
+        local_training_cfg["select_best"] = False
+        losses, _ = fit_gradient(model, train_loader, None, device, local_training_cfg)
         evolution_summary = None
 
     model.eval()

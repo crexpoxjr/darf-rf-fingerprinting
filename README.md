@@ -46,8 +46,8 @@ raw RF recordings ──► convert to I/Q windows ──► grouped train/val/t
 |---|---|
 | Datasets | ORACLE dataset1 (16 USRP X310 transmitters, 6 distances), WiSig ManySig / SingleDay (WiFi, many receivers and days), toy synthetic generator |
 | Input representations | Raw I/Q `[2, T]`; I/Q + magnitude + phase `[4, T]` |
-| Models | Small 1D CNN (`cnn1d`), multi-channel 1D CNN (`cnn1d_multi`), HyperNEAT-inspired indirect-encoding prototype (`hypernea_proto`) |
-| Training | Adam + cross-entropy for CNNs; elitist evolutionary search for the prototype |
+| Models | Small 1D CNN (`cnn1d`), multi-channel 1D CNN (`cnn1d_multi`), HyperNEAT-inspired indirect-encoding prototype (`hypernea_proto`), its gradient-trained twin (`hypernea_hybrid`), and a CNN whose convolution kernels a CPPN generates (`hypernea_conv`) |
+| Training | Adam + cross-entropy for CNNs and the hybrid; elitist evolutionary search for the prototype, with per-generation seed rotation and an overfitting penalty |
 | Metrics | Accuracy, macro-F1, per-class precision/recall, confusion matrix; parameter count and latency (notebooks) |
 | Robustness | AWGN SNR sweep, carrier-frequency offset, phase rotation, timing offset, Rayleigh/Rician/multipath fading, cross-receiver and cross-day retraining, FGSM and PGD |
 | Remote GPUs | Three Jupyter notebooks for Google Colab, Kaggle, or any JupyterLab server |
@@ -61,10 +61,14 @@ darf-rf-fingerprinting/
 ├── configs/                      ← one YAML file per experiment (the single source of truth for a run)
 │   ├── 1dcnn.yaml                    ORACLE, small 1D CNN, raw I/Q
 │   ├── multi_1dcnn.yaml              ORACLE, multi-channel CNN, I/Q + magnitude + phase
-│   ├── oracle_hypernea_proto.yaml    ORACLE, HyperNEAT-inspired prototype
+│   ├── oracle_hypernea_proto.yaml    ORACLE, HyperNEAT-inspired prototype (evolved)
+│   ├── oracle_hypernea_hybrid.yaml   ORACLE, same CPPN + substrate trained by gradient descent
 │   ├── wisig_1dcnn.yaml              WiSig ManySig, small 1D CNN
 │   ├── wisig_multi_1dcnn.yaml        WiSig ManySig, multi-channel CNN
-│   └── wisig_hypernea_proto.yaml     WiSig ManySig, HyperNEAT-inspired prototype
+│   ├── wisig_hypernea_proto.yaml     WiSig ManySig, HyperNEAT-inspired prototype (evolved)
+│   ├── wisig_hypernea_hybrid.yaml    WiSig ManySig, same CPPN + substrate trained by gradient descent
+│   ├── oracle_hypernea_conv.yaml     ORACLE, CPPN-generated conv kernels + trained head
+│   └── wisig_hypernea_conv.yaml      WiSig ManySig, CPPN-generated conv kernels + trained head
 ├── docs/
 │   └── DARF_Codebase_Guide.pdf   ← learning guide: every Python file explained
 ├── notebooks/                    ← remote-GPU notebooks (Colab / Kaggle / JupyterLab)
@@ -78,7 +82,7 @@ darf-rf-fingerprinting/
 │   │   ├── oracle_loader.py          (generic loader for any converted dataset)
 │   │   ├── synthetic_dataset.py
 │   │   └── ORACLE_DATASET_README.md  (ORACLE dataset notes)
-│   ├── models/                   ← cnn1d.py, cnn1d_multi.py, hypernea_proto.py
+│   ├── models/                   ← cnn1d.py, cnn1d_multi.py, hypernea_proto.py, hypernea_hybrid.py, hypernea_conv.py
 │   ├── training/                 ← train.py (entry point), neuroevolution.py
 │   ├── evaluation/               ← metrics.py, robustness_suite.py
 │   ├── utils/                    ← notebook_utils.py (helpers used by the notebooks)
@@ -182,6 +186,10 @@ python -m src.training.train --config configs/oracle_hypernea_proto.yaml  # E6: 
 python -m src.training.train --config configs/wisig_1dcnn.yaml         # E4 baseline: WiSig, 1D CNN
 python -m src.training.train --config configs/wisig_multi_1dcnn.yaml   # WiSig, multi-channel CNN
 python -m src.training.train --config configs/wisig_hypernea_proto.yaml   # WiSig, neuroevolution prototype
+python -m src.training.train --config configs/oracle_hypernea_hybrid.yaml # ORACLE, prototype trained by gradient descent
+python -m src.training.train --config configs/wisig_hypernea_hybrid.yaml  # WiSig, prototype trained by gradient descent
+python -m src.training.train --config configs/oracle_hypernea_conv.yaml   # ORACLE, CPPN-generated conv kernels
+python -m src.training.train --config configs/wisig_hypernea_conv.yaml    # WiSig, CPPN-generated conv kernels
 ```
 
 | Config | Dataset | Model / input | Converted data written to | Results written to |
@@ -192,6 +200,10 @@ python -m src.training.train --config configs/wisig_hypernea_proto.yaml   # WiSi
 | `wisig_1dcnn.yaml` | WiSig ManySig (6 devices) | `cnn1d`, `[2, 256]` | `datasets/wisig/` | `results/wisig_1dcnn/` |
 | `wisig_multi_1dcnn.yaml` | WiSig ManySig | `cnn1d_multi`, `[4, 256]` | `datasets/wisig/` (shared with the line above) | `results/wisig_multi_1dcnn/` |
 | `wisig_hypernea_proto.yaml` | WiSig ManySig | `hypernea_proto`, `[2, 256]` | `datasets/wisig_hypernea/` | `results/wisig_hypernea_proto/` |
+| `oracle_hypernea_hybrid.yaml` | ORACLE (8 devices) | `hypernea_hybrid`, `[2, 512]` | `datasets/oracle_hypernea/` (shared with the proto) | `results/oracle_hypernea_hybrid/` |
+| `wisig_hypernea_hybrid.yaml` | WiSig ManySig | `hypernea_hybrid`, `[2, 256]` | `datasets/wisig_hypernea/` (shared with the proto) | `results/wisig_hypernea_hybrid/` |
+| `oracle_hypernea_conv.yaml` | ORACLE (8 devices) | `hypernea_conv`, `[4, 512]` | `datasets/oracle/` (shared with `1dcnn.yaml`) | `results/oracle_hypernea_conv/` |
+| `wisig_hypernea_conv.yaml` | WiSig ManySig | `hypernea_conv`, `[4, 256]` | `datasets/wisig/` (shared with `wisig_multi_1dcnn.yaml`) | `results/wisig_hypernea_conv/` |
 
 > **Conversion runs on every training run** when `dataset.path` points at raw data. To reuse an existing converted
 > folder (faster, and guarantees an identical split), copy the config and set both `dataset.path` and
@@ -311,17 +323,34 @@ dataset:
   seed: 42                             # seeds Python, NumPy, PyTorch and the split
 
 model:
-  name: cnn1d | cnn1d_multi | hypernea_proto
+  name: cnn1d | cnn1d_multi | hypernea_proto | hypernea_hybrid | hypernea_conv
   classes: 8                           # informational: the dataset's class count is used if they differ
-  in_channels: 2                       # must be 4 for cnn1d_multi
-  window_size: 512                     # hypernea_proto only: must equal window_length
-  hidden_size: 32                      # hypernea_proto only: hidden units in the generated network
-  cppn_hidden: 24                      # hypernea_proto only: CPPN width
+  in_channels: 2                       # must be 4 for cnn1d_multi; 4 recommended for hypernea_conv
+  window_size: 512                     # hypernea_proto / hypernea_hybrid: must equal window_length
+  hidden_size: 32                      # hypernea_proto / hypernea_hybrid: hidden units in the generated network
+  cppn_hidden: 24                      # hypernea_*: CPPN width (hypernea_conv default 48)
+  init_checkpoint: results/<run>/<model>.pt   # hypernea_hybrid / hypernea_conv, optional: start from a saved genome
+  conv_channels: [32, 64, 128]         # hypernea_conv only
+  kernel_sizes: [7, 5, 3]              # hypernea_conv only
+  coord_encoding: fourier              # hypernea_conv only: raw | fourier (sin/cos features of kernel coordinates)
+  fourier_features: 16                 # hypernea_conv only: number of random frequencies
+  fourier_scale: 3.0                   # hypernea_conv only: std of the random frequencies
+  channel_embedding_dim: 0             # hypernea_conv only: learned per-channel codes fed to the CPPN (0 = off)
+  head_hidden: 128                     # hypernea_conv only: width of the trained classifier head
+  dropout: 0.25                        # hypernea_conv only
 
 training:
-  learning_rate: 0.003                 # CNNs (Adam)
-  epochs: 40                           # CNNs; also the default retraining length in the robustness suite
+  learning_rate: 0.003                 # gradient-trained models
+  epochs: 40                           # gradient-trained models; also the default retraining length in the robustness suite
   output_dir: results/<run>
+  # Optional gradient-training settings (defaults reproduce the original loop exactly):
+  optimizer: adam                      # adam | adamw
+  weight_decay: 0.0
+  lr_schedule: none                    # none | cosine (linear warm-up, then cosine decay to 0, stepped per batch)
+  warmup_epochs: 0
+  label_smoothing: 0.0
+  select_best: false                   # true: keep the epoch with the best validation macro-F1 (uses the val split)
+  early_stopping_patience: null        # with select_best: stop after N epochs without improvement
   method: neuroevolution               # set automatically for hypernea_proto
   neuroevolution:                      # hypernea_proto only
     population_size: 16
@@ -329,8 +358,72 @@ training:
     elite_fraction: 0.25
     mutation_std: 0.10
     crossover_rate: 0.35
-    eval_batches: 8                    # training batches used to score each genome (fitness = accuracy)
+    eval_batches: 8                    # training batches sampled per generation to score genomes (null = all)
+    val_batches: 8                     # validation batches sampled per generation (null = all)
+    seed_rotation: true                # draw a new sampling seed every generation (false = same windows every generation)
+    overfit_penalty: 0.5               # λ in: fitness = train_acc − λ·max(0, train_acc − val_acc); 0 disables
 ```
+
+### Neuroevolution: seed rotation, the overfitting penalty, and the hybrid model
+
+* **Dynamic seed rotation.** Each generation derives a fresh seed from `(dataset.seed, generation)` and uses it to
+  sample the training and validation windows that generation is scored on. All candidates in a generation are scored
+  on the *same* windows, so their fitness values are comparable, and the windows change every generation, so no genome
+  can specialise on a fixed subset. The seeds are stored in `metrics.json` (`training.evolution.generation_seeds`), so
+  a run is still exactly reproducible. Set `seed_rotation: false` to reuse one sample for the whole run (useful as an
+  ablation).
+* **Overfitting penalty.** `fitness = train_acc − λ · max(0, train_acc − val_acc)`, where `val_acc` is measured on the
+  manifest's **validation** split (never the test split). With λ = 0 fitness is plain training accuracy; with λ = 1 it
+  equals validation accuracy whenever a genome overfits. Because validation data now influences which genome is
+  selected, quote the prototype's **test-only** metrics (`metrics.json → partitions.test`). The penalty is off when a
+  config has no validation split, and during the robustness suite's cross-receiver/cross-day retraining.
+* **`hypernea_hybrid`.** Identical CPPN and substrate to `hypernea_proto` (771 genome numbers generating every weight),
+  but the CPPN is trained by back-propagation with Adam: the loss gradient flows through the generated weights into the
+  CPPN. The proto and hybrid configs share one converted folder and split, so comparing them isolates the optimiser
+  (evolution vs gradient descent). With `model.init_checkpoint` the hybrid starts from an evolved genome
+  (evolve, then fine-tune).
+
+### The convolutional variant (`hypernea_conv`)
+
+`hypernea_hybrid` **underfits** WiSig: training and test accuracy are both ≈ 0.53 (6 transmitters, chance 0.17). When
+train and test agree, the model cannot represent the problem; regularisation and longer training do not help. Its
+substrate is a dense layer on flattened raw I/Q, which has no translation invariance and is scrambled by each
+packet's random phase. The multi-channel CNN reaches ≈ 0.85 on the same data.
+
+`hypernea_conv` keeps the indirect encoding but moves it to the convolution kernels. It has the same three conv blocks
+and classifier head as `cnn1d_multi`, but one shared CPPN generates every kernel element from its coordinates
+(layer, output channel, input channel, tap). Each generated kernel is standardised and He-scaled, so training starts
+well conditioned whatever the CPPN outputs. BatchNorm and the classifier head are trained directly. The WiSig config
+shares `datasets/wisig` with `wisig_multi_1dcnn.yaml`, so the two models are compared on the same split.
+
+**Fourier coordinate features matter more than CPPN size.** With raw coordinates, the CPPN sees channel indices as
+smooth numbers, so neighbouring channels receive near-identical kernels: at initialisation the 64 second-layer filters
+have a mean |cosine similarity| of 0.73. Appending sin/cos features of random projections of the coordinates
+(`coord_encoding: fourier`, after Tancik et al., 2020) drops that to 0.13, and the model learns far more. This is the
+classic weakness of indirect encodings on irregular patterns (Clune et al., 2011). A 4-epoch probe on WiSig, with
+identical settings and split:
+
+| `hypernea_conv` variant | Genome size | Train acc | Test-only acc |
+|---|---|---|---|
+| raw coordinates (`cppn_hidden: 48`) | 2,737 | 0.574 | 0.577 |
+| raw coordinates, `cppn_hidden: 96` | 10,081 | 0.536 | 0.565 |
+| **Fourier coordinates** (config default) | 4,273 | 0.770 | **0.730** |
+| Fourier + `channel_embedding_dim: 8` | 7,633 | 0.786 | 0.721 |
+
+With Fourier features, the 4,273-number genome generates all 35,712 kernel weights.
+
+**Longer runs on WiSig ManySig** (same converted folder and split, 15,360 test windows; CPU development runs, so
+fewer epochs than the shipped configs' 60):
+
+| Model | Epochs | Train acc | Test-only acc | Test-only macro-F1 |
+|---|---|---|---|---|
+| `hypernea_hybrid` (dense substrate) | 40 | 0.533 | 0.534 | 0.533 |
+| `hypernea_conv`, raw coordinates | 10 | 0.601 | 0.614 | 0.609 |
+| **`hypernea_conv`, Fourier coordinates** | 20 | 0.929 | **0.829** | **0.829** |
+| `cnn1d_multi` (same architecture, direct kernels) | 10 | 0.982 | 0.874 | 0.872 |
+
+One seed and one split so far: repeat with several seeds before reporting. ORACLE has not been run yet; measure the
+`cnn1d_multi` ceiling on `datasets/oracle` first, because the plain 1D CNN reached only 0.26 on its held-out recordings.
 
 **Split protocols.** In every grouped protocol, all windows from one *source recording* go to the same split
 (ORACLE: one SigMF file; WiSig: one transmitter/receiver/day/equalization block).
@@ -341,7 +434,9 @@ training:
 | `grouped_by_source_file` / `grouped_stratified_by_label` | Per transmitter, shuffle its recordings and assign them to train/val/test by ratio. |
 | `grouped_stratified_by_label_and_distance` | ORACLE: for each transmitter and distance, one run goes to train and the other to val/test, so every distance is seen in training. WiSig has no distance, so this falls back to `grouped_stratified_by_label`. |
 
-`train.py` trains on `train` and reports metrics on `val` + `test` combined (see [section 12](#12-known-limitations-and-open-items)).
+`train.py` trains on `train`, reports its headline metrics on `val` + `test` combined, and also stores each split
+separately under `partitions` in `metrics.json` (see [section 12](#12-known-limitations-and-open-items)). With
+`select_best: true` the validation split chooses the checkpoint, so quote `partitions.test` for those runs.
 
 ## 9. What every run saves
 
@@ -350,9 +445,9 @@ training:
 | File | Content |
 |---|---|
 | `config.yaml` | The exact config used (after any automatic adjustments) |
-| `metrics.json` | Accuracy, macro-F1, per-class precision/recall, confusion matrix, classification report, dataset metadata, training summary, seed, git commit, device, training accuracy |
+| `metrics.json` | Accuracy, macro-F1, per-class precision/recall, confusion matrix, classification report (all on val + test), `partitions` (accuracy and macro-F1 on val and on test separately), dataset metadata, training summary (for evolution: fitness formula, per-generation seeds, best train/val accuracy and gap), seed, git commit, device, training accuracy |
 | `confusion_matrix.png` / `.csv` | Rows = true device, columns = predicted device |
-| `training_curves.png` | Loss per epoch (CNN) or best fitness per generation (neuroevolution) |
+| `training_curves.png` | Loss per epoch (CNN, hybrid) or, per generation, the best genome's fitness, training accuracy and validation accuracy (neuroevolution) |
 | `split_manifest.json` | Per-window split assignment and metadata (copied from the converted dataset) |
 | `<model>.pt` | Final model weights (`state_dict`) |
 | `environment.json` | *(notebook runs)* platform, GPU, CUDA/PyTorch versions, `pip freeze`, git commit and dirty flag |
@@ -395,8 +490,14 @@ exist (ORACLE has one receiver; WiSig SingleDay has one day).
 
 These are honest notes about the current state of the code, ordered roughly by impact on results:
 
-* **Validation set is not used for model selection.** `train.py` saves the final-epoch model and reports metrics on
-  `val` + `test` combined. The project plan asks for the best-validation-macro-F1 checkpoint and separate test metrics.
+* **Best-validation checkpointing is opt-in.** With `training.select_best: true` (used by the `hypernea_conv` configs)
+  the epoch with the best validation macro-F1 is kept; other configs still save the final epoch. Headline metrics
+  cover `val` + `test` combined, so quote `partitions.test` whenever validation data guided training (select_best or
+  the neuroevolution overfitting penalty).
+* **`hypernea_conv` is gradient-trained only.** Its genome API (`get_genome` / `set_genome`) is compatible with
+  `evolve_model`, but evolving its CPPN, with a trained head, is not wired up yet.
+* **`hypernea_conv` is slower than `cnn1d_multi`.** The CPPN is re-run over all 35,712 kernel coordinates on every
+  training batch, so an epoch takes several times longer. Use a GPU (notebook 02) for full-length runs.
 * **WiSig equalization variants may leak across splits.** The WiSig converter treats `equalized=0` and `equalized=1`
   as separate source blocks, which can land in different splits. If the two variants are processed versions of the
   *same* captured packets (check the WiSig paper and documentation), this is near-duplicate leakage. In that case,
@@ -404,8 +505,10 @@ These are honest notes about the current state of the code, ordered roughly by i
 * **No held-out-distance split for ORACLE (E3).** The ORACLE protocol trains on every distance.
 * **Expected calibration error (ECE) is not computed yet**, so the plan's fitness term `calibration_penalty` is not
   available.
-* **Neuroevolution fitness is training accuracy** on the first `eval_batches` training batches only; it does not yet
-  use macro-F1, worst-case augmented accuracy, latency, or parameter penalties as proposed in the plan.
+* **Neuroevolution fitness uses accuracy only** (training accuracy minus the overfitting penalty). It does not yet
+  use macro-F1, worst-case augmented accuracy, latency, or parameter penalties as proposed in the plan. The best genome
+  is still the maximum over generations of a sampled score, so `best_fitness` is mildly optimistic; judge it by the
+  test-only metrics.
 * **Adversarial ε is not normalized per dataset** (see section 10), so FGSM/PGD results are only comparable within one dataset.
 * **Conversion repeats on every run** when `dataset.path` is raw data (see section 6).
 * **`tests/` is empty.** Unit tests for windowing, augmentations, metrics, and split leakage are planned.
@@ -419,6 +522,10 @@ These are honest notes about the current state of the code, ordered roughly by i
 | `MemoryError: Estimated converted dataset is too large` | ORACLE without a window cap: set `max_windows_per_recording`, increase `stride`, or lower `max_classes`. |
 | `RF_CNN_MULTI expects 4 input channels` | Set `dataset.channels: 4` and `model.in_channels: 4` for `cnn1d_multi`. |
 | `Warning: model.classes=8 does not match dataset classes=6` | Harmless: WiSig ManySig has only 6 transmitters, and the dataset count is used. Set `model.classes: 6` to silence it. |
+| `Note: no validation data available; overfitting penalty disabled` | The converted folder has no `val` split (e.g. `split.val: 0`, or a split given as a single number). Add a validation ratio, or set `overfit_penalty: 0` to silence it. |
+| `... is not a HyperNEA checkpoint` | `model.init_checkpoint` must point at a `hypernea_proto.pt` / `hypernea_hybrid.pt` trained with the same `cppn_hidden`. |
+| `... is not a hypernea_conv checkpoint` | For `hypernea_conv`, `init_checkpoint` must be a `hypernea_conv.pt` with the same `cppn_hidden`. |
+| `Note: select_best needs a validation split` | The converted folder has no `val` windows; checkpoint selection is skipped and the final epoch is saved. |
 | A single class / 1×1 confusion matrix | Only one device was converted; check `dataset.path` and `max_classes`. |
 | Notebook: "No CUDA GPU visible" | Colab: Runtime → Change runtime type → GPU. Kaggle: Settings → Accelerator → GPU. |
 | Notebook: `git clone` fails on Kaggle | Turn on Settings → Internet. Private repos need a token in `REPO_URL`. |
@@ -455,6 +562,10 @@ Starting points for the topics this codebase touches. Verify details against the
 * S. Bai, J. Z. Kolter, V. Koltun, "An Empirical Evaluation of Generic Convolutional and Recurrent Networks for Sequence Modeling," arXiv:1803.01271, 2018 (TCNs; optional model in the plan).
 * S. Ioffe, C. Szegedy, "Batch Normalization," *ICML*, 2015 (arXiv:1502.03167).
 * D. P. Kingma, J. Ba, "Adam: A Method for Stochastic Optimization," *ICLR*, 2015 (arXiv:1412.6980).
+* I. Loshchilov, F. Hutter, "Decoupled Weight Decay Regularization," *ICLR*, 2019 (arXiv:1711.05101). AdamW.
+* I. Loshchilov, F. Hutter, "SGDR: Stochastic Gradient Descent with Warm Restarts," *ICLR*, 2017 (arXiv:1608.03983). Cosine schedule.
+* C. Szegedy, V. Vanhoucke, S. Ioffe, J. Shlens, Z. Wojna, "Rethinking the Inception Architecture for Computer Vision," *CVPR*, 2016 (arXiv:1512.00567). Label smoothing.
+* S. Qiao, H. Wang, C. Liu, W. Shen, A. Yuille, "Micro-Batch Training with Batch-Channel Normalization and Weight Standardization," arXiv:1903.10520, 2019. Weight standardization.
 
 **Robustness, adversarial examples, calibration**
 
@@ -471,6 +582,9 @@ Starting points for the topics this codebase touches. Verify details against the
 * K. O. Stanley, D. B. D'Ambrosio, J. Gauci, "A Hypercube-Based Encoding for Evolving Large-Scale Neural Networks," *Artificial Life*, 2009 (HyperNEAT).
 * T. Salimans, J. Ho, X. Chen, S. Sidor, I. Sutskever, "Evolution Strategies as a Scalable Alternative to Reinforcement Learning," arXiv:1703.03864, 2017.
 * F. P. Such et al., "Deep Neuroevolution: Genetic Algorithms Are a Competitive Alternative for Training Deep Neural Networks for Reinforcement Learning," arXiv:1712.06567, 2017.
+* M. Tancik et al., "Fourier Features Let Networks Learn High Frequency Functions in Low Dimensional Domains," *NeurIPS*, 2020 (arXiv:2006.10739). The `coord_encoding: fourier` option.
+* J. Clune, K. O. Stanley, R. T. Pennock, C. Ofria, "On the Performance of Indirect Encoding Across the Continuum of Regularity," *IEEE Transactions on Evolutionary Computation*, 2011. Why CPPN-generated weights struggle with irregular patterns.
+* D. Ha, A. Dai, Q. V. Le, "HyperNetworks," *ICLR*, 2017 (arXiv:1609.09106). Generating network weights (including conv kernels) with a second network, trained by gradient descent; the closest relative of `hypernea_conv`.
 * E. Real, A. Aggarwal, Y. Huang, Q. V. Le, "Regularized Evolution for Image Classifier Architecture Search," *AAAI*, 2019 (arXiv:1802.01548).
 * L. Li, A. Talwalkar, "Random Search and Reproducibility for Neural Architecture Search," *UAI*, 2019 (arXiv:1902.07638). Random-search baseline (E7).
 * T. Elsken, J. H. Metzen, F. Hutter, "Neural Architecture Search: A Survey," *JMLR*, 2019 (arXiv:1808.05377).

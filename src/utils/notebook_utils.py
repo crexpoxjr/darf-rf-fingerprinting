@@ -555,6 +555,10 @@ def summarize_runs(run_dirs: Iterable[Path], with_latency: bool = True):
             "train_acc": m.get("metadata", {}).get("training_accuracy"),
             "test_acc": m.get("accuracy"),
             "macro_f1": m.get("macro_f1"),
+            # Test split alone: the honest number when training used the validation
+            # split (the neuroevolution overfitting penalty does).
+            "test_only_acc": (m.get("partitions") or {}).get("test", {}).get("accuracy"),
+            "test_only_macro_f1": (m.get("partitions") or {}).get("test", {}).get("macro_f1"),
             "seed": m.get("metadata", {}).get("random_seed"),
             "git_commit": str(m.get("metadata", {}).get("git_commit", ""))[:7],
             "trained_on": m.get("metadata", {}).get("device"),

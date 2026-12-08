@@ -89,6 +89,12 @@ class HyperNEAPrototype(nn.Module):
             getattr(self, name).data.copy_(value.to(getattr(self, name).data.device))
         self.invalidate_cache()
 
+    def load_state_dict(self, *args, **kwargs):
+        # Loading new genome values must also drop weights decoded from the old ones.
+        result = super().load_state_dict(*args, **kwargs)
+        self.invalidate_cache()
+        return result
+
     def _cppn(self, features: torch.Tensor) -> torch.Tensor:
         hidden = torch.tanh(features @ self.cppn_w1 + self.cppn_b1)
         hidden = torch.tanh(hidden @ self.cppn_w2 + self.cppn_b2)

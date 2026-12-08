@@ -407,6 +407,56 @@ def load_oracle_dataset(
     )
 
 
+def build_partition_loader(
+    dataset_dir: Path,
+    partition: str,
+    batch_size: int = 32,
+    normalize: bool = True,
+    channels: int = 2,
+    channel_mode: str = "iq",
+    shuffle: bool = False,
+) -> DataLoader | None:
+    """DataLoader over one split ("train", "val" or "test") of a converted dataset.
+
+    The standard loaders merge val and test into one evaluation set. Anything
+    that *uses* validation data during training (for example the overfitting
+    penalty in neuroevolution) needs the two kept apart, which this provides.
+    X is memory-mapped, so only the selected windows are copied into RAM.
+    Returns None when the folder has no split manifest or the split is empty.
+    """
+    dataset_dir = Path(dataset_dir)
+    manifest_path = dataset_dir / "split_manifest.json"
+    if not manifest_path.exists():
+        return None
+
+    with open(manifest_path, "r") as handle:
+        manifest = json.load(handle)
+    with open(dataset_dir / "device_mapping.json", "r") as handle:
+        device_mapping = json.load(handle)
+    with open(dataset_dir / "dataset_info.json", "r") as handle:
+        info = json.load(handle)
+
+    indices = np.array([i for i, entry in enumerate(manifest) if entry.get("split") == partition], dtype=np.int64)
+    if len(indices) == 0:
+        return None
+
+    X = np.load(dataset_dir / "X.npy", mmap_mode="r")
+    y = np.load(dataset_dir / "y.npy")
+    if len(manifest) != len(y):
+        return None
+
+    dataset = OracleRFDataset(
+        np.asarray(X[indices]),
+        y[indices],
+        device_mapping,
+        window_size=int(info.get("window_size", X.shape[2])),
+        normalize=normalize,
+        channels=channels,
+        channel_mode=channel_mode,
+    )
+    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, num_workers=0)
+
+
 if __name__ == "__main__":
     dataset_path = Path(__file__).parent / "WiSig"
     train_loader, test_loader, metadata = load_rfdataset(
