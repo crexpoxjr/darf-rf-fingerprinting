@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
 
+from src.datasets.features import make_features_torch
 from src.evaluation.metrics import calculate_metrics
 from src.training.neuroevolution import evolve_model
 from src.training.train import build_dataset_loaders, build_model, fit_gradient, load_config, resolve_path, set_seed
@@ -42,28 +43,8 @@ class RawSignalDataset(Dataset):
 
 
 def preprocess_raw_tensor(raw_x: torch.Tensor, channels: int, normalize: bool) -> torch.Tensor:
-    if raw_x.ndim == 2:
-        raw_x = raw_x.unsqueeze(0)
-
-    if raw_x.ndim != 3 or raw_x.shape[1] != 2:
-        raise ValueError(f"Expected raw input shape (B, 2, T), got {tuple(raw_x.shape)}")
-
-    signal = raw_x
-    if int(channels) == 4:
-        i = signal[:, 0, :]
-        q = signal[:, 1, :]
-        magnitude = torch.sqrt(torch.clamp(i.square() + q.square(), min=1e-12))
-        phase = torch.atan2(q, i)
-        signal = torch.stack([i, q, magnitude, phase], dim=1)
-    elif int(channels) != 2:
-        raise ValueError(f"Supported channel counts are 2 or 4, got {channels}")
-
-    if normalize:
-        mean = signal.mean(dim=(1, 2), keepdim=True)
-        std = signal.std(dim=(1, 2), keepdim=True).clamp_min(1e-8)
-        signal = (signal - mean) / std
-
-    return signal
+    """Differentiable copy of the training-time features (src/datasets/features.py)."""
+    return make_features_torch(raw_x, channels=channels, normalize=normalize)
 
 
 def raw_to_complex(X: np.ndarray) -> np.ndarray:

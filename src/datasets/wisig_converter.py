@@ -15,6 +15,18 @@ from typing import Dict, List, Tuple
 import numpy as np
 
 
+
+def split_group_key(tx_id, rx_id, capture_date) -> str:
+    """Grouping key for splits: one WiSig capture (tx, rx, day), both equalization modes."""
+    return f"tx={tx_id}/rx={rx_id}/date={capture_date}"
+
+
+def record_split_group(record: Dict) -> str:
+    """Split group of a manifest record (also works for manifests written before split_group existed)."""
+    if all(record.get(k) is not None for k in ("device_id", "receiver_id", "capture_date")):
+        return split_group_key(record["device_id"], record["receiver_id"], record["capture_date"])
+    return record["source_file"]
+
 class WiSigConverter:
     """Convert WiSig pickle datasets to training-ready format."""
 
@@ -179,6 +191,7 @@ class WiSigConverter:
                     "dataset_name": "wisig",
                     "device_id": device_id,
                     "source_file": source["source_key"],
+                    "split_group": split_group_key(device_id, source["rx_id"], source["capture_date"]),
                     "receiver_id": source["rx_id"],
                     "capture_date": source["capture_date"],
                     "equalized": source["equalized"],
@@ -280,9 +293,15 @@ class WiSigConverter:
 
             return window_metadata
 
+        # Split on the capture group (tx, rx, day), not on the source block: WiSig's
+        # equalized block is "an equalized version of the same 256 samples" as the
+        # raw block, so the two must never land in different partitions.
+        for record in window_metadata:
+            record.setdefault("split_group", record_split_group(record))
+
         source_to_label = {}
         for record in window_metadata:
-            source = record["source_file"]
+            source = record["split_group"]
             label = int(record["label"])
             existing = source_to_label.get(source)
             if existing is None:
@@ -347,7 +366,7 @@ class WiSigConverter:
                 split_for_source[source] = "test"
 
         for record in window_metadata:
-            record["split"] = split_for_source.get(record["source_file"], "test")
+            record["split"] = split_for_source.get(record["split_group"], "test")
             record["split_protocol"] = protocol
 
         return window_metadata

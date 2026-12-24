@@ -1,0 +1,38 @@
+#Control for wisig_hypernea_conv.yaml: the direct-kernel CNN trained with exactly the training block of that config
+#(AdamW, warm-up + cosine, label smoothing, 60 epochs, best-validation checkpoint). Data and model equal wisig_multi_1dcnn.yaml.
+
+dataset:
+  name: wisig
+  path: src/datasets/WiSig/ManySig.pkl
+  output_dir: datasets/wisig
+  window_length: 256
+  channels: 4
+  channel_mode: iqmp
+  max_classes: 8
+  max_windows_per_source: 256
+  output_dtype: float32
+  normalize: true
+  split:
+    protocol: grouped_stratified_by_label_and_distance
+    train: 0.7
+    val: 0.1
+    test: 0.2
+  batch_size: 32
+  seed: 42
+
+model:
+  name: cnn1d_multi
+  classes: 8
+  in_channels: 4
+
+training:
+  optimizer: adamw
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  lr_schedule: cosine          # linear warm-up, then cosine decay to 0
+  warmup_epochs: 3
+  label_smoothing: 0.05
+  epochs: 60
+  select_best: true            # keep the epoch with the best validation macro-F1
+  early_stopping_patience: 15
+  output_dir: results/wisig_multi_1dcnn_matched

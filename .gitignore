@@ -10,10 +10,13 @@ src/datasets/WiSig
 neu_m044q5210/
 
 #Exclude converted datasets, models, and large data arrays
-datasets/
+/datasets/
+ORACLE/
+WiSig/
 
 #Exclude run outputs
 results/
+results_archive_pre_paper/
 
 #Exclude files produced by the remote-GPU notebooks
 configs/generated/
@@ -23,3 +26,4 @@ downloads/
 
 #Exclude report files
 oracle_report.txt
+paper/

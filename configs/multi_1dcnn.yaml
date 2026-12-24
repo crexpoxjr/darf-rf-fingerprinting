@@ -3,12 +3,12 @@
 dataset:
   name: oracle
   path: src/datasets/ORACLE/dataset1/neu_m044q5210
-  output_dir: datasets/oracle_multi
-  window_length: 64
+  output_dir: datasets/oracle
+  window_length: 512
   channels: 4
   channel_mode: iqmp
   max_classes: 8
-  max_windows_per_source: 64
+  max_windows_per_recording: 1028
 
   output_dtype: float64
   normalize: true
@@ -28,4 +28,6 @@ model:
 training:
   learning_rate: 0.003
   epochs: 40
+  select_best: true            # keep the epoch with the best validation macro-F1 (same rule for every gradient-trained model)
+  early_stopping_patience: 15
   output_dir: results/oracle_multi_1dcnn

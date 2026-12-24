@@ -60,7 +60,7 @@ darf-rf-fingerprinting/
 ├── requirements.txt              ← Python dependencies
 ├── configs/                      ← one YAML file per experiment (the single source of truth for a run)
 │   ├── 1dcnn.yaml                    ORACLE, small 1D CNN, raw I/Q
-│   ├── multi_1dcnn.yaml              ORACLE, multi-channel CNN, I/Q + magnitude + phase
+│   ├── multi_1dcnn.yaml              ORACLE, multi-channel CNN, I/Q + magnitude + phase, [4, 512]
 │   ├── oracle_hypernea_proto.yaml    ORACLE, HyperNEAT-inspired prototype (evolved)
 │   ├── oracle_hypernea_hybrid.yaml   ORACLE, same CPPN + substrate trained by gradient descent
 │   ├── wisig_1dcnn.yaml              WiSig ManySig, small 1D CNN
@@ -195,15 +195,19 @@ python -m src.training.train --config configs/wisig_hypernea_conv.yaml    # WiSi
 | Config | Dataset | Model / input | Converted data written to | Results written to |
 |---|---|---|---|---|
 | `1dcnn.yaml` | ORACLE (8 of 16 devices) | `cnn1d`, `[2, 512]` | `datasets/oracle/` | `results/1dcnn/` |
-| `multi_1dcnn.yaml` | ORACLE (8 devices) | `cnn1d_multi`, `[4, 64]` | `datasets/oracle_multi/` | `results/oracle_multi_1dcnn/` |
-| `oracle_hypernea_proto.yaml` | ORACLE (8 devices) | `hypernea_proto`, `[2, 512]` | `datasets/oracle_hypernea/` | `results/oracle_hypernea_proto/` |
+| `multi_1dcnn.yaml` | ORACLE (8 devices) | `cnn1d_multi`, `[4, 512]` | `datasets/oracle/` (shared with `1dcnn.yaml`) | `results/oracle_multi_1dcnn/` |
+| `oracle_hypernea_proto.yaml` | ORACLE (8 devices) | `hypernea_proto`, `[2, 512]` | `datasets/oracle/` (shared with `1dcnn.yaml`) | `results/oracle_hypernea_proto/` |
 | `wisig_1dcnn.yaml` | WiSig ManySig (6 devices) | `cnn1d`, `[2, 256]` | `datasets/wisig/` | `results/wisig_1dcnn/` |
 | `wisig_multi_1dcnn.yaml` | WiSig ManySig | `cnn1d_multi`, `[4, 256]` | `datasets/wisig/` (shared with the line above) | `results/wisig_multi_1dcnn/` |
-| `wisig_hypernea_proto.yaml` | WiSig ManySig | `hypernea_proto`, `[2, 256]` | `datasets/wisig_hypernea/` | `results/wisig_hypernea_proto/` |
-| `oracle_hypernea_hybrid.yaml` | ORACLE (8 devices) | `hypernea_hybrid`, `[2, 512]` | `datasets/oracle_hypernea/` (shared with the proto) | `results/oracle_hypernea_hybrid/` |
-| `wisig_hypernea_hybrid.yaml` | WiSig ManySig | `hypernea_hybrid`, `[2, 256]` | `datasets/wisig_hypernea/` (shared with the proto) | `results/wisig_hypernea_hybrid/` |
+| `wisig_hypernea_proto.yaml` | WiSig ManySig | `hypernea_proto`, `[2, 256]` | `datasets/wisig/` (shared) | `results/wisig_hypernea_proto/` |
+| `oracle_hypernea_hybrid.yaml` | ORACLE (8 devices) | `hypernea_hybrid`, `[2, 512]` | `datasets/oracle/` (shared) | `results/oracle_hypernea_hybrid/` |
+| `wisig_hypernea_hybrid.yaml` | WiSig ManySig | `hypernea_hybrid`, `[2, 256]` | `datasets/wisig/` (shared) | `results/wisig_hypernea_hybrid/` |
 | `oracle_hypernea_conv.yaml` | ORACLE (8 devices) | `hypernea_conv`, `[4, 512]` | `datasets/oracle/` (shared with `1dcnn.yaml`) | `results/oracle_hypernea_conv/` |
 | `wisig_hypernea_conv.yaml` | WiSig ManySig | `hypernea_conv`, `[4, 256]` | `datasets/wisig/` (shared with `wisig_multi_1dcnn.yaml`) | `results/wisig_hypernea_conv/` |
+| `wisig_multi_1dcnn_matched.yaml` | WiSig ManySig | `cnn1d_multi` trained with the `hypernea_conv` recipe (control) | `datasets/wisig/` (shared) | `results/wisig_multi_1dcnn_matched/` |
+| `wisig_hypernea_conv_raw.yaml` | WiSig ManySig | `hypernea_conv` with raw kernel coordinates (ablation) | `datasets/wisig/` (shared) | `results/wisig_hypernea_conv_raw/` |
+
+All models of one dataset share one converted folder and split manifest, so their numbers are directly comparable.
 
 > **Conversion runs on every training run** when `dataset.path` points at raw data. To reuse an existing converted
 > folder (faster, and guarantees an identical split), copy the config and set both `dataset.path` and
@@ -313,7 +317,8 @@ dataset:
   max_windows_per_recording: 1028      # cap per source recording, evenly spaced (alias: max_windows_per_source)
   output_dtype: float32 | float64      # storage dtype of converted I/Q
   max_dataset_gib: 8.0                 # ORACLE: abort if the uncapped estimate exceeds this
-  normalize: true                      # per-window z-score (mean 0, std 1 over all channels of the window)
+  normalize: true                      # I/Q: per-window z-score over both channels (keeps the I/Q gain ratio);
+                                       # 4 channels add |r| / RMS(|r|) and angle(r) / pi (src/datasets/features.py)
   split:
     protocol: grouped_stratified_by_label_and_distance   # see below
     train: 0.7
@@ -412,21 +417,30 @@ identical settings and split:
 
 With Fourier features, the 4,273-number genome generates all 35,712 kernel weights.
 
-**Longer runs on WiSig ManySig** (same converted folder and split, 15,360 test windows; CPU development runs, so
-fewer epochs than the shipped configs' 60):
+**Paper results on WiSig ManySig** (capture-grouped split, 33,792 test windows; 3 seeds, 42/43/44, on one Colab T4;
+mean ± std of test accuracy, full configs with early stopping):
 
-| Model | Epochs | Train acc | Test-only acc | Test-only macro-F1 |
-|---|---|---|---|---|
-| `hypernea_hybrid` (dense substrate) | 40 | 0.533 | 0.534 | 0.533 |
-| `hypernea_conv`, raw coordinates | 10 | 0.601 | 0.614 | 0.609 |
-| **`hypernea_conv`, Fourier coordinates** | 20 | 0.929 | **0.829** | **0.829** |
-| `cnn1d_multi` (same architecture, direct kernels) | 10 | 0.982 | 0.874 | 0.872 |
+| Model | Train acc | Test acc | ORACLE test acc |
+|---|---|---|---|
+| `cnn1d` | 0.967 | 0.803 ± 0.016 | 0.240 ± 0.026 |
+| `cnn1d_multi` (direct kernels) | 0.993 | 0.913 ± 0.011 | 0.125 (chance) |
+| `cnn1d_multi`, `hypernea_conv` training recipe (`wisig_multi_1dcnn_matched.yaml`) | 0.997 | 0.918 ± 0.009 | – |
+| `hypernea_proto` (evolved dense substrate) | 0.313 | 0.298 ± 0.022 | 0.122 |
+| `hypernea_hybrid` (dense substrate, Adam) | 0.565 | 0.518 ± 0.052 | 0.121 |
+| `hypernea_conv`, raw coordinates | 0.964 | 0.882 ± 0.016 | – |
+| **`hypernea_conv`, Fourier coordinates** | 0.994 | **0.929 ± 0.006** | 0.125 (chance) |
 
-One seed and one split so far: repeat with several seeds before reporting. ORACLE has not been run yet; measure the
-`cnn1d_multi` ceiling on `datasets/oracle` first, because the plain 1D CNN reached only 0.26 on its held-out recordings.
+With full training, raw coordinates also learn; Fourier features add about 4.7 points and reduce the spread. A
+seed-42 sweep of the Fourier scale (1, 3, 10) and frequency count (8, 16, 32) stays between 0.917 and 0.952. A
+window-level random split inflates `cnn1d_multi` on WiSig from 0.913 to 0.991. On ORACLE the four-channel models do not
+fit even the training windows, under either split (open issue, see Known limitations). `paper/tools/collect_values.py`
+regenerates every number from `results/`.
 
 **Split protocols.** In every grouped protocol, all windows from one *source recording* go to the same split
-(ORACLE: one SigMF file; WiSig: one transmitter/receiver/day/equalization block).
+(ORACLE: one SigMF file; WiSig: one transmitter/receiver/day *capture*, i.e. both equalization blocks together,
+because WiSig's equalized block is a processed copy of the same 256 samples). `python -m src.datasets.resplit`
+re-assigns the split of an existing converted folder from its manifest, without the raw data; with
+`--protocol random_by_window` it builds the leaky window-level split used for the leakage ablation.
 
 | Protocol | Behaviour |
 |---|---|
@@ -490,18 +504,17 @@ exist (ORACLE has one receiver; WiSig SingleDay has one day).
 
 These are honest notes about the current state of the code, ordered roughly by impact on results:
 
-* **Best-validation checkpointing is opt-in.** With `training.select_best: true` (used by the `hypernea_conv` configs)
-  the epoch with the best validation macro-F1 is kept; other configs still save the final epoch. Headline metrics
-  cover `val` + `test` combined, so quote `partitions.test` whenever validation data guided training (select_best or
-  the neuroevolution overfitting penalty).
+* **Best-validation checkpointing.** Every gradient-trained config sets `training.select_best: true` (best validation
+  macro-F1, early stopping after 15 stale epochs). Headline metrics cover `val` + `test` combined, so quote
+  `partitions.test` whenever validation data guided training (select_best or the neuroevolution overfitting penalty).
 * **`hypernea_conv` is gradient-trained only.** Its genome API (`get_genome` / `set_genome`) is compatible with
   `evolve_model`, but evolving its CPPN, with a trained head, is not wired up yet.
 * **`hypernea_conv` is slower than `cnn1d_multi`.** The CPPN is re-run over all 35,712 kernel coordinates on every
   training batch, so an epoch takes several times longer. Use a GPU (notebook 02) for full-length runs.
-* **WiSig equalization variants may leak across splits.** The WiSig converter treats `equalized=0` and `equalized=1`
-  as separate source blocks, which can land in different splits. If the two variants are processed versions of the
-  *same* captured packets (check the WiSig paper and documentation), this is near-duplicate leakage. In that case,
-  either keep one equalization mode or group by transmitter/receiver/day.
+* **ORACLE is near chance on held-out recordings.** All models, and a logistic regression on hand-crafted features
+  (DC offset, I/Q gain/phase imbalance, CFO), stay close to 1/8 when tested on the other recording of each
+  transmitter and distance, and the 4-channel CNNs do not even fit the training set, even with a window-level split. The raw decoding (complex128),
+  labels, and splits were checked. Treat ORACLE numbers as an open problem, not as a model ranking.
 * **No held-out-distance split for ORACLE (E3).** The ORACLE protocol trains on every distance.
 * **Expected calibration error (ECE) is not computed yet**, so the plan's fitness term `calibration_penalty` is not
   available.
@@ -512,7 +525,7 @@ These are honest notes about the current state of the code, ordered roughly by i
 * **Adversarial ε is not normalized per dataset** (see section 10), so FGSM/PGD results are only comparable within one dataset.
 * **Conversion repeats on every run** when `dataset.path` is raw data (see section 6).
 * **`tests/` is empty.** Unit tests for windowing, augmentations, metrics, and split leakage are planned.
-* **Single seed.** Repeated trials and confidence intervals are not automated yet.
+* **Seeds, not splits.** Reported deviations cover 3 training seeds on one fixed split; split-to-split variance is not measured.
 
 ## 13. Troubleshooting
 

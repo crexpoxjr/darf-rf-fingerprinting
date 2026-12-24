@@ -15,6 +15,8 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
 
+from src.datasets.features import make_features_np
+
 
 def _coerce_to_channels_time(X: np.ndarray, window_size: int = 256) -> np.ndarray:
     """Normalize an array to shape (num_
@@ -77,24 +79,10 @@ class OracleRFDataset(Dataset):
         return len(self.y)
 
     def __getitem__(self, index: int) -> Dict:
-        signal = self.X[index].astype(np.float32)
-
-        if self.channels == 4:
-            if signal.shape[0] < 2:
-                raise ValueError(f"Cannot build 4 channels from shape {signal.shape}")
-
-            i = signal[0]
-            q = signal[1]
-            magnitude = np.sqrt(np.square(i) + np.square(q))
-            phase = np.arctan2(q, i)
-            signal = np.stack([i, q, magnitude, phase], axis=0)
-        else:
-            signal = signal[:2]
-
+        if self.channels == 4 and self.X[index].shape[0] < 2:
+            raise ValueError(f"Cannot build 4 channels from shape {self.X[index].shape}")
+        signal = make_features_np(self.X[index], channels=self.channels, normalize=self.normalize)
         label = int(self.y[index])
-
-        if self.normalize:
-            signal = (signal - signal.mean()) / (signal.std() + 1e-8)
 
         return {
             "x": torch.from_numpy(signal),

@@ -4,13 +4,13 @@
 dataset:
   name: wisig
   path: src/datasets/WiSig/ManySig.pkl
-  output_dir: datasets/wisig_hypernea
+  output_dir: datasets/wisig
   window_length: 256
   channels: 2
   channel_mode: iq
   max_classes: 8
-  max_windows_per_source: 128
-  output_dtype: float64
+  max_windows_per_source: 256
+  output_dtype: float32
   normalize: true
   split:
     protocol: grouped_stratified_by_label_and_distance

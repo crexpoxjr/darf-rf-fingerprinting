@@ -26,4 +26,6 @@ model:
 training:
   learning_rate: 0.003
   epochs: 40
+  select_best: true            # keep the epoch with the best validation macro-F1 (same rule for every gradient-trained model)
+  early_stopping_patience: 15
   output_dir: results/1dcnn
